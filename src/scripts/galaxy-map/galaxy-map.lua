@@ -48,6 +48,36 @@ lotj.galaxyMap = lotj.galaxyMap or {
   }
 }
 
+-- Images a manually added system can use, in the order the add dialog cycles through them.
+-- Each needs a matching <name>_hover.gif in resources for the hover animation.
+local manualSystemImages = {
+  { label = "None" },
+  { label = "Space Station", file = "space_station.png" },
+  { label = "Planet 1", file = "planet1.png" },
+  { label = "Planet 2", file = "planet2.png" },
+  { label = "Planet 3", file = "planet3.png" },
+  { label = "Planet 4", file = "planet4.png" },
+  { label = "Planet 5", file = "planet5.png" },
+  { label = "Planet 6", file = "planet6.png" },
+  { label = "Planet 7", file = "planet7.png" },
+}
+
+local function imagePath(file)
+  return getMudletHomeDir().."/@PKGNAME@/"..file
+end
+
+-- Find a manual system image by its label or file name, e.g. "Space Station", "space_station" or "planet3"
+function lotj.galaxyMap.findManualSystemImage(text)
+  text = text:lower():gsub("[%s_]", "")
+  for _, option in ipairs(manualSystemImages) do
+    local fileName = option.file and option.file:lower():gsub("%.png$", ""):gsub("_", "")
+    if option.label:lower():gsub("%s", "") == text or fileName == text then
+      return option
+    end
+  end
+  return nil
+end
+
 local manualDataFileName = getMudletHomeDir().."/galaxyMap_manual"
 local gmcpDataFileName = getMudletHomeDir().."/galaxyMap_gmcp"
 
@@ -156,7 +186,8 @@ table.insert(govColorList, "#E69F00")
 table.insert(govColorList, "#F0E442")
 table.insert(govColorList, "#CC79A7")
 
-function lotj.galaxyMap.recordSystem(name, x, y)
+-- image is a file name from manualSystemImages, or nil to draw a dot
+function lotj.galaxyMap.recordSystem(name, x, y, image)
   lotj.galaxyMap.recorded = lotj.galaxyMap.recorded or {}
   lotj.galaxyMap.recorded[name] = {
     planet = {
@@ -172,13 +203,14 @@ function lotj.galaxyMap.recordSystem(name, x, y)
     name = name,
     x = x,
     y = y,
+    image = image,
   }
 
   table.save(manualDataFileName, lotj.galaxyMap.recorded)
 end
 
 -- Add a manual system with user-friendly feedback
-function lotj.galaxyMap.addManualSystem(name, x, y)
+function lotj.galaxyMap.addManualSystem(name, x, y, image)
   if not name or name == "" then
     lotj.galaxyMap.log("<red>System name is required.")
     return false
@@ -201,7 +233,7 @@ function lotj.galaxyMap.addManualSystem(name, x, y)
     lotj.galaxyMap.log("<yellow>System '"..name.."' already exists. Updating coordinates.")
   end
 
-  lotj.galaxyMap.recordSystem(name, x, y)
+  lotj.galaxyMap.recordSystem(name, x, y, image)
   lotj.galaxyMap.drawSystems()
   lotj.galaxyMap.log("<reset>Added system '<green>"..name.."<reset>' at (<green>"..x..", "..y.."<reset>)")
 
@@ -212,9 +244,16 @@ end
 function lotj.galaxyMap.showHelp()
   lotj.galaxyMap.log("<cyan>Galaxy Map Commands:")
   echo("\n")
-  cecho("  <yellow>gmap add <system name> <x> <y><reset>\n")
-  cecho("    Manually add a system to the galaxy map.\n")
-  cecho("    Example: <yellow>gmap add \"Unknown System\" -50 75<reset>\n")
+  cecho("  <yellow>gmap add <system name> <x> <y> [image]<reset>\n")
+  cecho("    Manually add a system to the galaxy map, optionally drawn with an image.\n")
+  local imageNames = {}
+  for _, option in ipairs(manualSystemImages) do
+    if option.file then
+      table.insert(imageNames, (option.file:gsub("%.png$", "")))
+    end
+  end
+  cecho("    Images: <cyan>"..table.concat(imageNames, ", ").."<reset>\n")
+  cecho("    Example: <yellow>gmap add \"Unknown System\" -50 75 space_station<reset>\n")
   echo("\n")
   cecho("  <yellow>gmap list<reset>\n")
   cecho("    List all manually added systems.\n")
@@ -249,7 +288,7 @@ function lotj.galaxyMap.showAddSystemDialog()
 
   -- Create dialog box
   local dialogWidth = 400
-  local dialogHeight = 240
+  local dialogHeight = 290
   local mainWidth, mainHeight = getMainWindowSize()
 
   lotj.galaxyMap.addDialog = Geyser.Label:new({
@@ -340,8 +379,63 @@ function lotj.galaxyMap.showAddSystemDialog()
     padding: 4px;
   ]])
 
+  -- Input row 4: Image, a button that cycles through manualSystemImages with a preview beside it
+  local row4Y = 185
+  local imageLabel = Geyser.Label:new({
+    name = "lotj_galaxyMap.imageLabel",
+    x = 20, y = row4Y,
+    width = 120, height = inputHeight,
+  }, lotj.galaxyMap.addDialog)
+  imageLabel:setStyleSheet(f"background-color: transparent; font-family: {getFont()}")
+  imageLabel:echo("Image:", "white", "c12")
+
+  local imageButton = Geyser.Label:new({
+    name = "lotj_galaxyMap.imageButton",
+    x = 145, y = row4Y,
+    width = 190, height = inputHeight,
+  }, lotj.galaxyMap.addDialog)
+  imageButton:setStyleSheet([[
+    QLabel {
+      background-color: #2a2a2a;
+      border: 1px solid #555555;
+      border-radius: 3px;
+      font-family: ]]..getFont()..[[;
+    }
+    QLabel:hover {
+      border: 1px solid #00aaaa;
+    }
+  ]])
+  imageButton:setCursor("PointingHand")
+
+  local imagePreview = Geyser.Label:new({
+    name = "lotj_galaxyMap.imagePreview",
+    x = 345, y = row4Y,
+    width = inputHeight, height = inputHeight,
+  }, lotj.galaxyMap.addDialog)
+
+  local function showImageOption()
+    local option = manualSystemImages[lotj.galaxyMap.addDialog.imageIndex]
+    imageButton:echo("<center>"..option.label.."  &#x21bb;</center>", "white", "c12")
+    if option.file then
+      imagePreview:setStyleSheet([[
+        background-color: transparent;
+        border-image: url(]]..imagePath(option.file)..[[);
+      ]])
+      imagePreview:show()
+    else
+      imagePreview:hide()
+    end
+  end
+
+  lotj.galaxyMap.addDialog.imageIndex = 1
+  imageButton:setClickCallback(function()
+    lotj.galaxyMap.addDialog.imageIndex = lotj.galaxyMap.addDialog.imageIndex % #manualSystemImages + 1
+    showImageOption()
+  end)
+  showImageOption()
+
   -- Buttons at bottom
-  local buttonY = 180
+  local buttonY = 230
   local buttonWidth = 120
   local buttonHeight = 35
 
@@ -408,6 +502,7 @@ function lotj.galaxyMap.handleAddSystemSubmit()
   local name = lotj.galaxyMap.addDialog.nameInput:getText()
   local xStr = lotj.galaxyMap.addDialog.xInput:getText()
   local yStr = lotj.galaxyMap.addDialog.yInput:getText()
+  local image = manualSystemImages[lotj.galaxyMap.addDialog.imageIndex].file
 
   -- Close dialog first
   lotj.galaxyMap.closeAddSystemDialog()
@@ -432,7 +527,7 @@ function lotj.galaxyMap.handleAddSystemSubmit()
   end
 
   -- Add the system
-  lotj.galaxyMap.addManualSystem(name, x, y)
+  lotj.galaxyMap.addManualSystem(name, x, y, image)
 end
 
 -- List all manually added systems
@@ -446,7 +541,8 @@ function lotj.galaxyMap.listManualSystems()
 
   lotj.galaxyMap.log("Manually added systems:")
   for systemName, system in pairs(manualSystems) do
-    cecho("  <yellow>"..systemName.."<reset> at (<cyan>"..system.x..", "..system.y.."<reset>)\n")
+    local imageText = system.image and " <grey>["..system.image:gsub("%.png$", "").."]<reset>" or ""
+    cecho("  <yellow>"..systemName.."<reset> at (<cyan>"..system.x..", "..system.y.."<reset>)"..imageText.."\n")
   end
 end
 
@@ -715,6 +811,10 @@ function lotj.galaxyMap.drawSystems()
       end
     end
     local planetImage = lotj.galaxyMap.planetImages[system.name]
+    -- An image chosen for a manual system wins. It isn't cached, so changing it takes effect on the next draw.
+    if system.manual and system.image then
+      planetImage = imagePath(system.image)
+    end
 
     -- Use smaller size for systems without images, larger for planet images
     local pointSize = planetImage and systemPointSize or math.ceil(getFontSize()*1.1)
@@ -726,6 +826,8 @@ function lotj.galaxyMap.drawSystems()
       lotj.galaxyMap.systemPoints[system.name] = point
       point:raise()
     else
+      -- Resize in case the system switched between a dot and an image since the point was created
+      point:resize(pointSize, pointSize)
       point:show()
       if raiseExisting then
         point:raise()
